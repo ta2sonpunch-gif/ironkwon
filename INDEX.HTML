@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>1인용 2D 격투 게임</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Noto+Sans+KR:wght@400;700&display=swap');
+
+        body {
+            background-color: #1a1a2e; /* 어두운 배경 */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 10px;
+            font-family: 'Noto Sans KR', sans-serif;
+            color: white;
+            overflow: hidden; /* 스크롤 방지 */
+        }
+
+        .game-container {
+            width: 100%;
+            max-width: 800px;
+            box-shadow: 0 0 40px rgba(0, 255, 255, 0.5); /* 사이버펑크 느낌의 그림자 */
+            border: 4px solid #00ffff;
+            border-radius: 12px;
+            overflow: hidden;
+            background-color: #0f0e21;
+        }
+
+        canvas {
+            display: block;
+            background-color: #1a1a2e;
+            width: 100%;
+            height: 400px; /* 고정된 높이 */
+        }
+
+        .hud {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            padding: 10px;
+            background-color: rgba(0, 0, 0, 0.5);
+            font-family: 'Press Start 2P', cursive;
+            font-size: 14px;
+        }
+
+        .health-bar {
+            width: 35%;
+            height: 30px;
+            background: linear-gradient(to right, #2c3e50, #34495e);
+            border: 2px solid #ecf0f1;
+            box-shadow: 0 0 5px #ecf0f1;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 0 10px;
+        }
+        .health-inner {
+            height: 100%;
+            transition: width 0.3s ease-out;
+        }
+        
+        /* Player Health (Left) */
+        #player-health-inner {
+            background: linear-gradient(to left, #c0392b, #e74c3c); /* 빨강 */
+            float: right;
+        }
+        /* Enemy Health (Right) */
+        #enemy-health-inner {
+            background: linear-gradient(to right, #2980b9, #3498db); /* 파랑 */
+        }
+
+        .timer-box {
+            background-color: #f39c12;
+            color: #2c3e50;
+            padding: 5px 15px;
+            border-radius: 6px;
+            border: 2px solid #e67e22;
+            min-width: 50px;
+            text-align: center;
+        }
+
+        .controls {
+            margin-top: 15px;
+            padding: 15px;
+            background-color: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+            text-align: center;
+            width: 100%;
+            max-width: 800px;
+        }
+        .key {
+            display: inline-block;
+            background-color: #4b4b4b;
+            color: white;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-weight: bold;
+            box-shadow: 0 3px #2c3e50;
+            margin: 0 5px;
+        }
+        
+        #result-display {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #00ffff;
+            background-color: rgba(0, 0, 0, 0.9);
+            padding: 30px;
+            border-radius: 10px;
+            border: 4px solid #ff00ff;
+            text-align: center;
+            font-family: 'Press Start 2P', cursive;
+            z-index: 100;
+            display: none;
+        }
+
+        #result-display button {
+            margin-top: 20px;
+            background: linear-gradient(45deg, #ff00ff, #00ffff);
+            color: #1a1a2e;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            box-shadow: 0 4px #4b0082;
+            transition: all 0.2s;
+        }
+        #result-display button:hover {
+            opacity: 0.9;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <!-- HUD (체력 바 및 타이머) -->
+        <div class="hud">
+            <!-- Player Health -->
+            <div class="health-bar">
+                <div id="player-health-inner" class="health-inner" style="width: 100%;"></div>
+            </div>
+
+            <!-- Timer -->
+            <div class="timer-box">
+                <span id="timer">60</span>
+            </div>
+
+            <!-- Enemy Health -->
+            <div class="health-bar">
+                <div id="enemy-health-inner" class="health-inner" style="width: 100%;"></div>
+            </div>
+        </div>
+
+        <!-- 게임 캔버스 -->
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <!-- 조작 가이드 -->
+    <div class="controls">
+        <h2 class="text-xl font-bold mb-2">조작 방법</h2>
+        <p>
+            이동: <span class="key">A</span> (왼쪽) / <span class="key">D</span> (오른쪽)
+            | 점프: <span class="key">W</span>
+            | 공격: <span class="key">Space</span>
+        </p>
+    </div>
+    
+    <!-- 게임 결과 표시 오버레이 -->
+    <div id="result-display" style="display: none;">
+        <h2 id="result-text" class="text-2xl mb-4"></h2>
+        <button id="restart-button">다시 시작</button>
+    </div>
+
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const timerElement = document.getElementById('timer');
+        const playerHealthBar = document.getElementById('player-health-inner');
+        const enemyHealthBar = document.getElementById('enemy-health-inner');
+        const resultDisplay = document.getElementById('result-display');
+        const resultText = document.getElementById('result-text');
+        const restartButton = document.getElementById('restart-button');
+
+        // 게임 설정 상수
+        const GRAVITY = 0.7;
+        const FLOOR_HEIGHT = 50;
+        const CANVAS_WIDTH = 800;
+        const CANVAS_HEIGHT = 400;
+
+        // 캔버스 크기 조정 (고정 비율 유지)
+        canvas.width = CANVAS_WIDTH;
+        canvas.height = CANVAS_HEIGHT;
+        
+        let gameTimer = 60;
+        let timerId = null;
+        let isGameOver = false;
+
+        // --- Class 정의 ---
+
+        class Sprite {
+            constructor({ position, velocity, color, width = 50, height = 150 }) {
+                this.position = position;
+                this.velocity = velocity;
+                this.width = width;
+                this.height = height;
+                this.color = color;
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.position.x, this.position.y, this.width, this.height);
+            }
+
+            update() {
+                this.draw();
+                
+                // 중력 적용
+                this.position.y += this.velocity.y;
+                
+                // 바닥 충돌 체크
+                const floorY = CANVAS_HEIGHT - FLOOR_HEIGHT - this.height;
+                if (this.position.y + this.height + this.velocity.y >= floorY) {
+                    this.velocity.y = 0;
+                    this.position.y = floorY; // 바닥에 고정
+                } else {
+                    this.velocity.y += GRAVITY;
+                }
+
+                // 가로 이동 (경계 체크)
+                this.position.x += this.velocity.x;
+                if (this.position.x < 0) this.position.x = 0;
+                if (this.position.x + this.width > CANVAS_WIDTH) this.position.x = CANVAS_WIDTH - this.width;
+            }
+        }
+
+        class Fighter extends Sprite {
+            constructor({ position, velocity, color, isPlayer, attackBoxOffset, healthBarElement }) {
+                super({ position, velocity, color, width: 50, height: 150 });
+                this.isPlayer = isPlayer;
+                this.health = 100;
+                this.isAttacking = false;
+                this.attackBox = {
+                    position: { x: this.position.x, y: this.position.y },
+                    width: 100,
+                    height: 50,
+                    offset: attackBoxOffset
+                };
+                this.healthBar = healthBarElement;
+                this.lastKeyPressed = '';
+            }
+
+            update() {
+                super.update(); // Sprite의 update 호출 (움직임, 중력)
+
+                // 공격 박스 위치 업데이트
+                this.attackBox.position.x = this.position.x + this.attackBox.offset.x;
+                this.attackBox.position.y = this.position.y + this.attackBox.offset.y;
+
+                // --- 타격 시각화 (손발이 나가는 효과) ---
+                if (this.isAttacking) {
+                    ctx.fillStyle = 'yellow'; // 타격 효과를 노란색으로 시각화
+                    ctx.fillRect(
+                        this.attackBox.position.x, 
+                        this.attackBox.position.y, 
+                        this.attackBox.width, 
+                        this.attackBox.height
+                    );
+                }
+            }
+
+            attack() {
+                if (isGameOver) return;
+                this.isAttacking = true;
+                setTimeout(() => {
+                    this.isAttacking = false;
+                }, 100); // 100ms 동안 공격 지속
+            }
+
+            takeHit(damage) {
+                this.health -= damage;
+                if (this.health < 0) this.health = 0;
+                this.healthBar.style.width = `${this.health}%`;
+            }
+        }
+
+        // --- 초기화 ---
+
+        let player;
+        let enemy;
+        let keys;
+        let animationId = null; // 전역 애니메이션 ID
+        
+        function setupGame() {
+            // Player (빨간색)
+            player = new Fighter({
+                position: { x: 100, y: 0 },
+                velocity: { x: 0, y: 0 },
+                color: '#e74c3c',
+                isPlayer: true,
+                attackBoxOffset: { x: 50, y: 50 }, // 오른쪽 공격 (손발)
+                healthBarElement: playerHealthBar
+            });
+
+            // Enemy (파란색)
+            enemy = new Fighter({
+                position: { x: CANVAS_WIDTH - 150, y: 0 },
+                velocity: { x: 0, y: 0 },
+                color: '#3498db',
+                isPlayer: false,
+                attackBoxOffset: { x: -100, y: 50 }, // 왼쪽 공격 (손발)
+                healthBarElement: enemyHealthBar
+            });
+            
+            // 키 상태 초기화
+            keys = {
+                a: { pressed: false },
+                d: { pressed: false },
+                w: { pressed: false }, // 점프는 W
+                space: { pressed: false }
+            };
+
+            // 타이머 초기화
+            gameTimer = 60;
+            isGameOver = false;
+            resultDisplay.style.display = 'none';
+            player.health = 100;
+            enemy.health = 100;
+            playerHealthBar.style.width = '100%';
+            enemyHealthBar.style.width = '100%';
+            
+            // AI 상태 초기화
+            enemy.lastAttackTime = 0;
+            enemy.attackCooldown = 1500; // AI 공격 쿨다운 (1.5초)
+            enemy.isJumping = false;
+            
+            startTimer();
+            // 게임 루프 시작
+            if (!animationId) {
+                animationId = requestAnimationFrame(animate);
+            }
+        }
+
+        // --- 충돌 및 판정 ---
+
+        function rectangularCollision({ rectangle1, rectangle2 }) {
+            return (
+                rectangle1.attackBox.position.x + rectangle1.attackBox.width >= rectangle2.position.x && // 공격 박스 우측 경계가 상대 좌측 경계보다 우측에 있을 때
+                rectangle1.attackBox.position.x <= rectangle2.position.x + rectangle2.width && // 공격 박스 좌측 경계가 상대 우측 경계보다 좌측에 있을 때
+                rectangle1.attackBox.position.y + rectangle1.attackBox.height >= rectangle2.position.y && // 공격 박스 하단 경계가 상대 상단 경계보다 하단에 있을 때
+                rectangle1.attackBox.position.y <= rectangle2.position.y + rectangle2.height // 공격 박스 상단 경계가 상대 하단 경계보다 상단에 있을 때
+            );
+        }
+
+        function determineWinner({ player, enemy, timer }) {
+            if (isGameOver) return;
+            isGameOver = true;
+            
+            let message = '';
+
+            if (player.health === enemy.health) {
+                message = '시간 초과! 무승부 🤝';
+            } else if (player.health > enemy.health || enemy.health === 0) {
+                message = '플레이어 승리! 🎉';
+            } else if (player.health < enemy.health || player.health === 0) {
+                message = '컴퓨터 승리! 💀';
+            }
+            
+            resultText.textContent = message;
+            resultDisplay.style.display = 'block';
+            
+            if (timerId) clearInterval(timerId);
+            cancelAnimationFrame(animationId);
+            animationId = null;
+        }
+
+        // --- 타이머 ---
+
+        function startTimer() {
+            if (timerId) clearInterval(timerId);
+            timerId = setInterval(() => {
+                if (gameTimer > 0) {
+                    gameTimer--;
+                    timerElement.textContent = gameTimer;
+                }
+                
+                if (gameTimer === 0) {
+                    clearInterval(timerId);
+                    determineWinner({ player, enemy, timer: gameTimer });
+                }
+            }, 1000);
+        }
+        
+        // --- AI 로직 ---
+        function runEnemyAI() {
+            if (isGameOver) return;
+            
+            // 1. 초기화: 움직임 멈춤
+            enemy.velocity.x = 0;
+            const distance = player.position.x - enemy.position.x;
+            const currentTime = Date.now();
+
+            // 2. 공격 판단
+            const canAttack = (currentTime - enemy.lastAttackTime > enemy.attackCooldown);
+            
+            if (Math.abs(distance) < 100 && canAttack) {
+                // 공격 거리 내에 있으면 공격
+                enemy.attack();
+                enemy.lastAttackTime = currentTime;
+                // 공격 후 잠시 멈춤
+                return; 
+            }
+
+            // 3. 이동 판단
+            if (Math.abs(distance) > 50) { // 너무 가깝지 않을 때
+                if (distance > 0) {
+                    // 플레이어가 오른쪽에 있으면 오른쪽으로 이동
+                    enemy.velocity.x = 3;
+                    enemy.attackBox.offset.x = 50; // 공격 방향도 오른쪽으로 변경
+                } else {
+                    // 플레이어가 왼쪽에 있으면 왼쪽으로 이동
+                    enemy.velocity.x = -3;
+                    enemy.attackBox.offset.x = -100; // 공격 방향도 왼쪽으로 변경
+                }
+            } else {
+                // 너무 가까우면 잠시 뒤로 물러서거나 멈춤
+                if (Math.random() < 0.5) {
+                    enemy.velocity.x = distance > 0 ? -1 : 1;
+                } else {
+                    enemy.velocity.x = 0;
+                }
+            }
+            
+            // 4. 점프 판단 (랜덤 점프)
+            const floorY = CANVAS_HEIGHT - FLOOR_HEIGHT - enemy.height;
+            if (enemy.position.y === floorY && Math.random() < 0.005) {
+                enemy.velocity.y = -15; // 점프
+            }
+        }
+
+        // --- 게임 루프 ---
+
+        function animate() {
+            if (isGameOver) return;
+            animationId = requestAnimationFrame(animate);
+
+            // 배경 클리어 및 바닥 그리기
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#4b4b4b'; // 바닥
+            ctx.fillRect(0, CANVAS_HEIGHT - FLOOR_HEIGHT, CANVAS_WIDTH, FLOOR_HEIGHT);
+
+            player.update();
+            enemy.update();
+            runEnemyAI();
+            
+            // 플레이어 움직임
+            player.velocity.x = 0;
+            if (keys.a.pressed && player.lastKeyPressed === 'a') {
+                player.velocity.x = -5;
+                player.attackBox.offset.x = -100; // 공격 방향을 왼쪽으로
+            } else if (keys.d.pressed && player.lastKeyPressed === 'd') {
+                player.velocity.x = 5;
+                player.attackBox.offset.x = 50; // 공격 방향을 오른쪽으로
+            }
+
+            // --- 공격 판정 ---
+            
+            // 1. 플레이어 공격 체크
+            if (player.isAttacking && 
+                rectangularCollision({ rectangle1: player, rectangle2: enemy }) &&
+                player.health > 0) {
+                
+                player.isAttacking = false; // 한 번만 맞도록
+                enemy.takeHit(10); // 10 데미지
+                
+                // 넉백 효과
+                enemy.velocity.x = (player.position.x < enemy.position.x) ? 15 : -15;
+                setTimeout(() => enemy.velocity.x = 0, 100);
+
+                if (enemy.health === 0) {
+                    determineWinner({ player, enemy, timer: gameTimer });
+                }
+            }
+
+            // 2. 컴퓨터 공격 체크
+            if (enemy.isAttacking && 
+                rectangularCollision({ rectangle1: enemy, rectangle2: player }) &&
+                enemy.health > 0) {
+                
+                enemy.isAttacking = false; // 한 번만 맞도록
+                player.takeHit(15); // 컴퓨터가 조금 더 강함
+
+                // 넉백 효과
+                player.velocity.x = (enemy.position.x < player.position.x) ? 15 : -15;
+                setTimeout(() => player.velocity.x = 0, 100);
+
+                if (player.health === 0) {
+                    determineWinner({ player, enemy, timer: gameTimer });
+                }
+            }
+            
+            // 게임 종료 조건 체크 (체력 0)
+            if (player.health === 0 || enemy.health === 0) {
+                determineWinner({ player, enemy, timer: gameTimer });
+            }
+        }
+        
+        // --- 이벤트 리스너 ---
+
+        window.addEventListener('keydown', (event) => {
+            if (isGameOver) return;
+            switch (event.key) {
+                // Player Keys
+                case 'a':
+                case 'A':
+                    keys.a.pressed = true;
+                    player.lastKeyPressed = 'a';
+                    break;
+                case 'd':
+                case 'D':
+                    keys.d.pressed = true;
+                    player.lastKeyPressed = 'd';
+                    break;
+                case 'w':
+                case 'W':
+                    // 점프는 바닥에 있을 때만 가능
+                    const floorY = CANVAS_HEIGHT - FLOOR_HEIGHT - player.height;
+                    if (player.position.y === floorY) {
+                        player.velocity.y = -18; // 점프 속도
+                    }
+                    break;
+                case ' ':
+                    // Space key for attack
+                    player.attack();
+                    break;
+            }
+        });
+
+        window.addEventListener('keyup', (event) => {
+            switch (event.key) {
+                case 'a':
+                case 'A':
+                    keys.a.pressed = false;
+                    break;
+                case 'd':
+                case 'D':
+                    keys.d.pressed = false;
+                    break;
+            }
+        });
+
+        restartButton.addEventListener('click', setupGame);
+
+        // --- 초기 실행 ---
+        setupGame(); 
+    </script>
+</body>
+</html>
